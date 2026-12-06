@@ -1,0 +1,52 @@
+name: wealthmate-backend
+
+x-backend-image: &backend-image
+  image: wealthmate-fastapi:local
+  pull_policy: never
+
+x-database-url: &database-url "postgresql://wealthmate:${WEALTHMATE_DB_PASSWORD:?Set WEALTHMATE_DB_PASSWORD in .env}@db:5432/wealthmate"
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: wealthmate
+      POSTGRES_DB: wealthmate
+      POSTGRES_PASSWORD: ${WEALTHMATE_DB_PASSWORD:?Set WEALTHMATE_DB_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "wealthmate", "-d", "wealthmate"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+      start_period: 10s
+
+  migrate:
+    <<: *backend-image
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    environment:
+      POSTGRESQL_DATABASE_URL: *database-url
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend-image
+    env_file:
+      - .env
+    environment:
+      PORT: "8000"
+      POSTGRESQL_DATABASE_URL: *database-url
+    volumes:
+      - ./credentials:/app/credentials:ro
+    ports:
+      - "127.0.0.1:${WEALTHMATE_API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:
